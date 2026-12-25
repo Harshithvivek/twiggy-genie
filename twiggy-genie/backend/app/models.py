@@ -31,6 +31,7 @@ class User(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     email: Mapped[str] = mapped_column(String(320), unique=True, nullable=False, index=True)
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
+    name: Mapped[str | None] = mapped_column(String(200))
     city: Mapped[str | None] = mapped_column(String(100))
     address: Mapped[str | None] = mapped_column(String(500))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
@@ -91,6 +92,7 @@ class Restaurant(Base):
     address: Mapped[str | None] = mapped_column(String(500))
     open_hours: Mapped[str | None] = mapped_column(String(50))
     price_band: Mapped[int | None] = mapped_column(Integer)
+    delivery_eta_minutes: Mapped[int | None] = mapped_column(Integer)
     latitude: Mapped[Decimal | None] = mapped_column(Numeric(9, 6))
     longitude: Mapped[Decimal | None] = mapped_column(Numeric(9, 6))
     is_open: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
@@ -252,7 +254,7 @@ class Confirmation(Base):
     user_id: Mapped[int] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
-    cart_snapshot: Mapped[list[dict]] = mapped_column(JSONB, nullable=False)
+    cart_snapshot: Mapped[dict] = mapped_column(JSONB, nullable=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)

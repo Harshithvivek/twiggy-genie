@@ -1,18 +1,56 @@
-from fastapi import FastAPI
+import os
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
-from app.database import init_db
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from app.database import verify_database_connection
+from app.routes.auth import router as auth_router
+from app.routes.cart import router as cart_router
+from app.routes.orders import create_simulator_router
+from app.routes.orders import router as orders_router
+from app.routes.profile import router as profile_router
+from app.routes.restaurants import router as restaurants_router
+from app.agent import router as agent_router
+from app.mcp_tools import mcp
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    verify_database_connection()
+    yield
 
 
 app = FastAPI(
     title="Twiggy Genie Commerce API",
-    version="0.1.0",
-    description="AI-ready commerce backend for restaurant discovery and ordering.",
+    version="0.2.0",
+    description="Authenticated restaurant discovery, dietary-safe cart, and confirmed order APIs.",
+    lifespan=lifespan,
+)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        origin.strip()
+        for origin in os.getenv("CORS_ORIGINS", "http://localhost:5173").split(",")
+        if origin.strip()
+    ],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
 )
 
+app.include_router(auth_router)
+app.include_router(profile_router)
+app.include_router(restaurants_router)
+app.include_router(cart_router)
+app.include_router(orders_router)
+app.include_router(agent_router)
+app.mount("/mcp", mcp.streamable_http_app())
 
-@app.on_event("startup")
-def startup() -> None:
-    init_db()
+
+if os.getenv("APP_ENV", "production").lower() == "development" and os.getenv("SIMULATOR_TOKEN"):
+    app.include_router(create_simulator_router())
 
 
 @app.get("/health", tags=["system"])
