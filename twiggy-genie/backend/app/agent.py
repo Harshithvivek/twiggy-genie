@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 from collections.abc import AsyncIterator
 
@@ -20,6 +21,7 @@ from app.mcp_tools import mcp
 
 router = APIRouter(prefix="/api/genie", tags=["Genie agent"])
 bearer = HTTPBearer(auto_error=False)
+logger = logging.getLogger(__name__)
 
 
 class ChatRequest(BaseModel):
@@ -27,20 +29,26 @@ class ChatRequest(BaseModel):
 
 
 def _tool_specs() -> list[dict]:
-    names = [
-        "search_restaurants", "get_menu", "add_to_cart", "view_cart",
-        "preview_order", "place_order", "track_order", "cancel_order",
-    ]
+    schemas = {
+        "search_restaurants": {"type":"object","properties":{"city":{"type":"string"},"cuisine":{"type":"string"},"diet":{"type":"string","enum":["veg","jain","eggetarian","nonveg"]},"budget":{"type":"number"},"minimum_rating":{"type":"number"},"maximum_delivery_eta":{"type":"integer"}},"additionalProperties":False},
+        "get_menu": {"type":"object","properties":{"restaurant_id":{"type":"integer"}},"required":["restaurant_id"],"additionalProperties":False},
+        "add_to_cart": {"type":"object","properties":{"dish_id":{"type":"integer"},"quantity":{"type":"integer","minimum":1,"maximum":99}},"required":["dish_id","quantity"],"additionalProperties":False},
+        "view_cart": {"type":"object","properties":{},"additionalProperties":False},
+        "preview_order": {"type":"object","properties":{"delivery_address":{"type":"string"}},"additionalProperties":False},
+        "place_order": {"type":"object","properties":{"confirmation_token":{"type":"string"}},"required":["confirmation_token"],"additionalProperties":False},
+        "track_order": {"type":"object","properties":{"order_id":{"type":"integer"}},"required":["order_id"],"additionalProperties":False},
+        "cancel_order": {"type":"object","properties":{"order_id":{"type":"integer"}},"required":["order_id"],"additionalProperties":False},
+    }
     return [
         {
             "type": "function",
             "function": {
                 "name": name,
                 "description": f"Execute the Twiggy MCP {name} tool.",
-                "parameters": {"type": "object", "properties": {}, "additionalProperties": True},
+                "parameters": schema,
             },
         }
-        for name in names
+        for name, schema in schemas.items()
     ]
 
 
@@ -101,6 +109,7 @@ async def _stream_reply(message: str, user: User) -> AsyncIterator[str]:
         )
         assistant = response.choices[0].message
         tool_calls = assistant.tool_calls or []
+        tool_messages = []
         for call in tool_calls:
             name = call.function.name
             arguments = json.loads(call.function.arguments or "{}")
@@ -111,6 +120,33 @@ async def _stream_reply(message: str, user: User) -> AsyncIterator[str]:
                 "status": "complete",
                 "summary": result.get("error") or "Tool completed successfully",
             })
+            tool_messages.append({
+                "role": "tool",
+                "tool_call_id": call.id,
+                "content": json.dumps(result, ensure_ascii=False),
+            })
+        if tool_calls:
+            follow_up = await client.chat.completions.create(
+                model=model,
+                messages=[
+                    *messages,
+                    {"role": "assistant", "content": assistant.content, "tool_calls": [
+                        {
+                            "id": call.id,
+                            "type": "function",
+                            "function": {
+                                "name": call.function.name,
+                                "arguments": call.function.arguments,
+                            },
+                        }
+                        for call in tool_calls
+                    ]},
+                    *tool_messages,
+                ],
+            )
+            final = follow_up.choices[0].message.content
+            yield event("final", {"content": final or "Tool execution completed."})
+            return
         if assistant.content:
             yield event("final", {"content": assistant.content})
         elif tool_calls:
@@ -118,6 +154,7 @@ async def _stream_reply(message: str, user: User) -> AsyncIterator[str]:
         else:
             yield event("final", {"content": "I could not determine a safe next step."})
     except Exception as exc:
+        logger.exception("Genie request failed")
         yield event("error", {"content": f"Agent request failed: {type(exc).__name__}"})
 
 

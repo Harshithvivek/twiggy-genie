@@ -134,3 +134,47 @@ Commerce and database integration tests use the PostgreSQL URL in `.env`.
 Commerce tests wrap each test in an outer transaction and roll it back, so they
 do not remove or alter the imported catalog. They are skipped when PostgreSQL
 is not configured.
+
+## MCP server, Genie agent, and React frontend
+
+The MCP server is mounted on the FastAPI application at
+`http://127.0.0.1:8000/mcp`. It exposes exactly eight tools and validates the
+existing JWT bearer token on every request.
+
+Configure the agent with an OpenAI-compatible provider:
+
+```text
+OPENAI_API_KEY=your-provider-api-key
+OPENAI_BASE_URL=https://your-compatible-provider.example/v1
+OPENAI_MODEL=your-model-name
+```
+
+`OPENAI_BASE_URL` is optional for OpenAI. Keep provider credentials in `.env`
+and never add them to frontend files. The frontend chat endpoint is
+`POST /api/genie/chat`; it streams safe status, tool, result, and final events.
+
+Start the backend:
+
+```powershell
+uvicorn app.main:app --reload
+```
+
+Start the React frontend in a second terminal:
+
+```powershell
+Set-Location C:\Users\Harshith Vivek\OneDrive\Desktop\twiggy\twiggy-genie\frontend
+npm install
+npm run dev
+```
+
+Open `http://localhost:5173`.
+
+Run MCP and backend tests:
+
+```powershell
+python -m pytest -q
+python .\scripts\evaluate_agent.py --json
+```
+
+The evaluation script is a deterministic mocked routing report. It does not
+claim a real LLM success rate and does not make provider API calls.

@@ -1,6 +1,6 @@
 import os
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -16,10 +16,26 @@ from app.agent import router as agent_router
 from app.mcp_tools import mcp
 
 
+_mcp_lifespan_stack: AsyncExitStack | None = None
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    global _mcp_lifespan_stack
     verify_database_connection()
-    yield
+    session_manager = mcp._session_manager
+    if session_manager is None:
+        mcp.streamable_http_app()
+        session_manager = mcp._session_manager
+    if session_manager is None:
+        raise RuntimeError("Could not initialize the MCP Streamable HTTP session manager.")
+    if _mcp_lifespan_stack is None:
+        _mcp_lifespan_stack = AsyncExitStack()
+        await _mcp_lifespan_stack.enter_async_context(session_manager.run())
+    try:
+        yield
+    finally:
+        pass
 
 
 app = FastAPI(
